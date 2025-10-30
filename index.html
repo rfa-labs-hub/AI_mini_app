@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Нейро‑ассистент</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0e1117; --card:#161b22; --text:#e6edf3; --muted:#9ca3af; --acc:#3b82f6; --bot:#222b36;
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji"; background:var(--bg); color:var(--text); }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 16px; }
+    header { padding: 8px 0 16px; display:flex; align-items:center; gap:12px; }
+    header h1 { font-size: 18px; margin:0; }
+    .chat {
+      background: var(--card); border: 1px solid #222; border-radius: 12px;
+      height: calc(100vh - 180px); padding: 12px; overflow: auto;
+      display:flex; flex-direction:column; gap:10px;
+    }
+    .msg { display:flex; gap:10px; align-items:flex-start; }
+    .msg .bubble {
+      max-width: 80%; padding:10px 12px; border-radius: 10px; line-height: 1.4; white-space: pre-wrap;
+    }
+    .me .bubble { margin-left:auto; background: #10335c; border: 1px solid #1f3d66; }
+    .bot .bubble { background: var(--bot); border: 1px solid #2a3542; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .footer {
+      margin-top:12px; display:flex; gap:8px;
+    }
+    .footer input {
+      flex:1; padding: 12px; border-radius: 10px; border: 1px solid #222; background:#0b0f15; color:var(--text);
+      outline:none;
+    }
+    .footer button {
+      padding: 12px 16px; border-radius: 10px; background: var(--acc); color:white; border:0; cursor:pointer;
+    }
+    .toolbar { display:flex; gap:8px; margin:12px 0; }
+    .toolbar button { background:#202938; border:1px solid #26324a; color:#d5def0; border-radius:8px; padding:6px 10px; cursor:pointer; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Нейро‑ассистент</h1>
+    </header>
+
+    <div class="toolbar">
+      <button id="btn-reset">Сбросить диалог</button>
+      <span class="hint">История на сервере привязана к Telegram user_id из initData</span>
+    </div>
+
+    <div id="chat" class="chat"></div>
+
+    <div class="footer">
+      <input id="msg" placeholder="Напишите сообщение..." />
+      <button id="send">Отправить</button>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg && tg.initDataUnsafe) {
+      tg.expand();
+      tg.ready();
+    }
+
+    // Настроить адрес бэкенда
+    const API_BASE = "https://<твой-бэкенд-домен>"; // например https://your-domain.com
+
+    const $chat = document.getElementById('chat');
+    const $msg  = document.getElementById('msg');
+    const $send = document.getElementById('send');
+    const $reset = document.getElementById('btn-reset');
+
+    function renderMessage(text, who) {
+      const wrap = document.createElement('div');
+      wrap.className = `msg ${who}`;
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = text;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = who === 'me' ? 'Вы' : 'Ассистент';
+      wrap.appendChild(bubble);
+      wrap.appendChild(meta);
+      $chat.appendChild(wrap);
+      $chat.scrollTop = $chat.scrollHeight;
+    }
+
+    async function callStep(message) {
+      const initData = tg?.initData || "";
+      const res = await fetch(`${API_BASE}/mini/step`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData, message })
+      });
+      if (!res.ok) {
+        const err = await res.text().catch(()=>res.statusText);
+        throw new Error(err || `HTTP ${res.status}`);
+      }
+      return await res.json();
+    }
+
+    async function callReset() {
+      const initData = tg?.initData || "";
+      const res = await fetch(`${API_BASE}/mini/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData })
+      });
+      if (!res.ok) {
+        const err = await res.text().catch(()=>res.statusText);
+        throw new Error(err || `HTTP ${res.status}`);
+      }
+      return await res.json();
+    }
+
+    $send.addEventListener('click', async () => {
+      const text = ($msg.value || "").trim();
+      if (!text) return;
+      renderMessage(text, 'me');
+      $msg.value = '';
+      try {
+        const data = await callStep(text);
+        renderMessage(data.response || '[пусто]', 'bot');
+      } catch (e) {
+        renderMessage('Ошибка: ' + (e.message || e), 'bot');
+      }
+    });
+
+    $msg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        $send.click();
+      }
+    });
+
+    $reset.addEventListener('click', async () => {
+      try {
+        await callReset();
+        // очищаем чат локально
+        $chat.innerHTML = '';
+        renderMessage('Диалог сброшен.', 'bot');
+      } catch (e) {
+        renderMessage('Ошибка сброса: ' + (e.message || e), 'bot');
+      }
+    });
+
+    // приветственное
+    renderMessage('Здравствуйте! Я готов к нейро‑взаимодействию.', 'bot');
+  </script>
+</body>
+</html>
